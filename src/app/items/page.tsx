@@ -43,7 +43,11 @@ async function ItemList() {
             className="rounded-lg border border-black/10 dark:border-white/15 p-4"
           >
             <div className="flex items-baseline justify-between gap-4">
-              <h2 className="font-medium">{item.title}</h2>
+              <h2 className="font-medium">
+                <Link href={`/items/${item.id}`} className="hover:underline">
+                  {item.title}
+                </Link>
+              </h2>
               <span className="shrink-0 font-mono text-sm">
                 {formatTetri(item.startingPrice)}
               </span>
