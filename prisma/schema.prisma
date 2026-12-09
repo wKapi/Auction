@@ -1,0 +1,18 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Item {
+  id            String   @id @default(cuid())
+  title         String
+  description   String
+  imageUrl      String?
+  startingPrice Int // in tetri (1 GEL = 100), never floats for money
+  endsAt        DateTime
+  createdAt     DateTime @default(now())
+}
