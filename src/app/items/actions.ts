@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { gelToTetri } from "@/lib/money";
+import { getSession } from "@/lib/session";
 
 export type CreateItemState = { error: string | null };
 
@@ -17,6 +18,13 @@ export async function createItem(
   _previous: CreateItemState,
   formData: FormData,
 ): Promise<CreateItemState> {
+  // Checked here, not just on the page. A Server Action is reachable by a
+  // direct POST, so hiding the form is not a protection.
+  const session = await getSession();
+  if (!session) {
+    return { error: "You need to be signed in to create an auction." };
+  }
+
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
   const priceInput = String(formData.get("startingPrice") ?? "").trim();
@@ -45,7 +53,15 @@ export async function createItem(
   }
 
   await prisma.item.create({
-    data: { title, description, startingPrice, endsAt },
+    data: {
+      title,
+      description,
+      startingPrice,
+      endsAt,
+      // The seller comes from the session, never from the form — otherwise
+      // anyone could post an auction under someone else's name.
+      sellerId: session.user.id,
+    },
   });
 
   // redirect() works by throwing, so it must sit outside any try/catch that

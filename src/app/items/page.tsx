@@ -16,7 +16,11 @@ export const metadata: Metadata = {
  * this part streams in at runtime.
  */
 async function ItemList() {
-  const items = await prisma.item.findMany({ orderBy: { endsAt: "asc" } });
+  const items = await prisma.item.findMany({
+    orderBy: { endsAt: "asc" },
+    // Pulls the seller's name in the same query instead of one query per row.
+    include: { seller: { select: { name: true } } },
+  });
 
   if (items.length === 0) {
     return (
@@ -58,6 +62,7 @@ async function ItemList() {
             )}
 
             <p className="mt-3 text-xs opacity-60">
+              by {item.seller.name} ·{" "}
               {ended ? "Ended " : "Ends "}
               <time dateTime={item.endsAt.toISOString()}>
                 {item.endsAt.toLocaleString("en-GB", {

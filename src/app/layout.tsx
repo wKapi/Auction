@@ -1,5 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
+import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,7 +26,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <header className="border-b border-black/10 dark:border-white/15">
+          <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-4 px-6 py-4">
+            <Link href="/items" className="font-medium">
+              Auctions
+            </Link>
+            {/*
+              SiteHeader reads the session, which is request-time data, so it
+              needs its own boundary. Without it the whole app would block on
+              every page.
+            */}
+            <Suspense fallback={<div className="h-7" />}>
+              <SiteHeader />
+            </Suspense>
+          </div>
+        </header>
+        {children}
+      </body>
     </html>
   );
 }

@@ -26,7 +26,10 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   // A bad id just returns null; there is no need to validate the shape first.
-  const item = await prisma.item.findUnique({ where: { id } });
+  const item = await prisma.item.findUnique({
+    where: { id },
+    include: { seller: { select: { name: true } } },
+  });
 
   // Renders the nearest not-found boundary and sends a 404 status.
   if (!item) {
@@ -45,6 +48,7 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
       </div>
 
       <p className="mt-2 text-sm opacity-60">
+        Sold by {item.seller.name} ·{" "}
         {ended ? "Ended " : "Ends "}
         <time dateTime={item.endsAt.toISOString()}>
           {item.endsAt.toLocaleString("en-GB", {

@@ -1,10 +1,29 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { getSession } from "@/lib/session";
 import { ItemForm } from "./item-form";
 
 export const metadata: Metadata = {
   title: "New auction",
 };
+
+/**
+ * Sends anyone not signed in to /sign-in instead of showing the form.
+ *
+ * This is for their benefit, not for security — the real check is in the
+ * Server Action, which runs whether or not this page was ever rendered.
+ */
+async function RequireSignIn() {
+  const session = await getSession();
+
+  if (!session) {
+    redirect("/sign-in");
+  }
+
+  return <ItemForm />;
+}
 
 export default function NewItemPage() {
   return (
@@ -17,7 +36,9 @@ export default function NewItemPage() {
         New auction
       </h1>
 
-      <ItemForm />
+      <Suspense fallback={<p className="text-sm opacity-60">Loading…</p>}>
+        <RequireSignIn />
+      </Suspense>
     </main>
   );
 }
