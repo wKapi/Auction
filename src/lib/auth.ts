@@ -12,6 +12,20 @@ import { prisma } from "./prisma";
  * from the environment. Both must also be set on the host for production.
  */
 export const auth = betterAuth({
+  /**
+   * Better Auth refuses requests whose Origin it doesn't recognise — that is
+   * what "Invalid origin" means. It is CSRF protection: without it, another
+   * site could post to our auth routes using the visitor's cookies.
+   *
+   * Vercel serves this app on more than one hostname: the stable alias
+   * (auction-wkapi.vercel.app) and a fresh one for every single deployment.
+   * Trusting only BETTER_AUTH_URL means sign-up breaks on all the others.
+   */
+  trustedOrigins: [
+    "http://localhost:3000",
+    "https://*.vercel.app",
+  ],
+
   // Reuses the same PrismaClient the rest of the app uses, so auth queries go
   // through the same connection pool.
   database: prismaAdapter(prisma, { provider: "postgresql" }),
