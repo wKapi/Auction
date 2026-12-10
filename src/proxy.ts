@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getSessionCookie } from "better-auth/cookies";
 
 /**
  * Runs before a page is rendered, so it can send a real HTTP redirect.
@@ -16,9 +15,20 @@ import { getSessionCookie } from "better-auth/cookies";
  * the Server Action, which is the check that actually protects the data.
  */
 export function proxy(request: NextRequest) {
-  const sessionCookie = getSessionCookie(request);
+  /**
+   * Better Auth's own getSessionCookie() helper was too strict here: it looks
+   * for one exact cookie name, and so misses a `__Host-` prefix or a cookie
+   * that has been split into numbered chunks. The full getSession() handles
+   * both, which is why the header knew the visitor was signed in while this
+   * check did not, and sent them to /sign-in anyway.
+   *
+   * Matching on the name is enough, because this is not the security check.
+   */
+  const hasSessionCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.includes("session_token"));
 
-  if (!sessionCookie) {
+  if (!hasSessionCookie) {
     return NextResponse.redirect(new URL("/sign-in", request.url));
   }
 }
