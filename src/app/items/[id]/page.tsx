@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { formatTetri } from "@/lib/money";
+import { getSession } from "@/lib/session";
+import { BidForm } from "./bid-form";
 
 export const metadata: Metadata = {
   title: "Auction",
@@ -25,11 +27,25 @@ export const metadata: Metadata = {
 async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  // A bad id just returns null; there is no need to validate the shape first.
-  const item = await prisma.item.findUnique({
-    where: { id },
-    include: { seller: { select: { name: true } } },
-  });
+  // Both reads are runtime data, and neither needs the other's answer, so
+  // they go out together instead of one after the next.
+  const [item, session] = await Promise.all([
+    // A bad id just returns null; there is no need to validate the shape first.
+    prisma.item.findUnique({
+      where: { id },
+      include: {
+        seller: { select: { id: true, name: true } },
+        // Newest bids first — the @@index([itemId, createdAt]) on Bid serves
+        // exactly this.
+        bids: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: { bidder: { select: { name: true } } },
+        },
+      },
+    }),
+    getSession(),
+  ]);
 
   // Renders the nearest not-found boundary and sends a 404 status.
   if (!item) {
@@ -37,13 +53,25 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
   }
 
   const ended = item.endsAt <= new Date();
+  const viewerId = session?.user.id ?? null;
+  const isSeller = viewerId === item.seller.id;
+
+  // Whether to show the form at all. Every one of these conditions is
+  // re-checked server-side in placeBid — this only decides what is worth
+  // putting on screen.
+  const canBid = !ended && viewerId !== null && !isSeller;
 
   return (
     <>
       <div className="flex items-start justify-between gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{item.title}</h1>
-        <span className="shrink-0 pt-1 font-mono">
-          {formatTetri(item.startingPrice)}
+        <span className="shrink-0 pt-1 text-right">
+          <span className="block font-mono">
+            {formatTetri(item.currentPrice)}
+          </span>
+          <span className="block text-xs opacity-60">
+            {item.bids.length > 0 ? "current bid" : "starting price"}
+          </span>
         </span>
       </div>
 
@@ -65,6 +93,55 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
         </p>
       ) : (
         <p className="mt-6 text-sm italic opacity-50">No description.</p>
+      )}
+
+      {canBid ? (
+        <BidForm itemId={item.id} currentPrice={item.currentPrice} />
+      ) : (
+        <p className="mt-8 rounded-md border border-black/10 dark:border-white/15 px-3 py-2 text-sm opacity-70">
+          {ended
+            ? "This auction has ended."
+            : isSeller
+              ? "This is your auction, so you can't bid on it."
+              : null}
+          {!ended && viewerId === null && (
+            <>
+              <Link href="/sign-in" className="underline">
+                Sign in
+              </Link>{" "}
+              to place a bid.
+            </>
+          )}
+        </p>
+      )}
+
+      <h2 className="mt-10 text-sm font-medium">Bids</h2>
+      {item.bids.length === 0 ? (
+        <p className="mt-2 text-sm opacity-60">No bids yet.</p>
+      ) : (
+        <ul className="mt-2 flex flex-col divide-y divide-black/10 dark:divide-white/15">
+          {item.bids.map((bid) => (
+            <li
+              key={bid.id}
+              className="flex items-baseline justify-between gap-4 py-2 text-sm"
+            >
+              <span>{bid.bidder.name}</span>
+              <span className="flex items-baseline gap-3">
+                <time
+                  dateTime={bid.createdAt.toISOString()}
+                  className="text-xs opacity-50"
+                >
+                  {bid.createdAt.toLocaleString("en-GB", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Tbilisi",
+                  })}
+                </time>
+                <span className="font-mono">{formatTetri(bid.amount)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );

@@ -1,9 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { refresh } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { gelToTetri } from "@/lib/money";
+import { gelToTetri, formatTetri } from "@/lib/money";
 import { getSession } from "@/lib/session";
+import { placeBid, type BidRejection } from "@/lib/bids";
 
 export type CreateItemState = { error: string | null };
 
@@ -61,10 +63,99 @@ export async function createItem(
       // The seller comes from the session, never from the form — otherwise
       // anyone could post an auction under someone else's name.
       sellerId: session.user.id,
+      // A fresh auction's price to beat is its starting price.
+      currentPrice: startingPrice,
     },
   });
 
   // redirect() works by throwing, so it must sit outside any try/catch that
   // would swallow it.
   redirect("/items");
+}
+
+export type BidState = {
+  error: string | null;
+  /** Set after a bid lands, so the form can confirm it. */
+  success: string | null;
+};
+
+/** Turns a rejection from the data layer into something a person can read. */
+function bidErrorMessage(
+  reason: BidRejection,
+  currentPrice: number | undefined,
+): string {
+  switch (reason) {
+    case "NOT_SIGNED_IN":
+      return "You need to be signed in to bid.";
+    case "INVALID_AMOUNT":
+      return "Enter a bid amount in GEL, for example 25.50.";
+    case "NOT_FOUND":
+      return "That auction no longer exists.";
+    case "OWN_ITEM":
+      return "You can't bid on your own auction.";
+    case "ENDED":
+      return "This auction has ended.";
+    case "TOO_LOW":
+      // Says the number to beat, which after a lost race is the price the
+      // other bidder just set — not the one the page was showing.
+      return currentPrice === undefined
+        ? "Your bid must be higher than the current price."
+        : `Your bid must be higher than ${formatTetri(currentPrice)}.`;
+  }
+}
+
+/**
+ * Server Action behind the bid form.
+ *
+ * Its job is only the HTTP-shaped part: who is signed in, what the form said,
+ * and what the page should do afterwards. The rules themselves live in
+ * src/lib/bids.ts.
+ */
+export async function submitBid(
+  _previous: BidState,
+  formData: FormData,
+): Promise<BidState> {
+  // A Server Action is reachable by a direct POST, so this is the check that
+  // actually enforces "you must be logged in" — hiding the form does not.
+  const session = await getSession();
+  if (!session) {
+    return { error: bidErrorMessage("NOT_SIGNED_IN", undefined), success: null };
+  }
+
+  // The item comes from a hidden field, but it is never trusted: placeBid
+  // looks it up and applies every rule against the row it finds.
+  const itemId = String(formData.get("itemId") ?? "");
+  const amountInput = String(formData.get("amount") ?? "").trim();
+
+  let amount: number;
+  try {
+    amount = gelToTetri(amountInput);
+  } catch {
+    return { error: bidErrorMessage("INVALID_AMOUNT", undefined), success: null };
+  }
+
+  const result = await placeBid({
+    itemId,
+    // From the session, so a crafted form cannot bid as somebody else.
+    bidderId: session.user.id,
+    amount,
+  });
+
+  if (!result.ok) {
+    return {
+      error: bidErrorMessage(result.reason, result.currentPrice),
+      success: null,
+    };
+  }
+
+  // The item page reads the database on every request rather than from a
+  // cache, so there are no tags to invalidate — the page just has to re-run.
+  // refresh() does exactly that, and unlike redirect() it keeps the state
+  // this function returns, so the form can show its confirmation.
+  refresh();
+
+  return {
+    error: null,
+    success: `Your bid of ${formatTetri(result.amount)} is the highest.`,
+  };
 }

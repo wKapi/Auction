@@ -53,7 +53,7 @@ async function ItemList() {
                 </Link>
               </h2>
               <span className="shrink-0 font-mono text-sm">
-                {formatTetri(item.startingPrice)}
+                {formatTetri(item.currentPrice)}
               </span>
             </div>
 

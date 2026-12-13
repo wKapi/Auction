@@ -17,11 +17,39 @@ model Item {
   endsAt        DateTime
   createdAt     DateTime @default(now())
 
+  // The price a new bid has to beat. Seeded to startingPrice and raised by
+  // every winning bid.
+  //
+  // This duplicates max(Bid.amount) It is here on
+  // purpose: it is the row the database locks to settle simultaneous bids, so
+  // the "must be higher" rule can live in a WHERE clause instead of in
+  // application code that two requests could run at once. See src/lib/bids.ts.
+  currentPrice  Int
+
   // Every auction belongs to the user who created it.
   sellerId      String
   seller        User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
 
+  bids          Bid[]
+
   @@index([sellerId])
+}
+
+model Bid {
+  id        String   @id @default(cuid())
+  amount    Int // in tetri, like Item.startingPrice
+  createdAt DateTime @default(now())
+
+  itemId    String
+  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  // Taken from the session, never from the form.
+  bidderId  String
+  bidder    User     @relation(fields: [bidderId], references: [id], onDelete: Cascade)
+
+  // Bids are read newest-first for one item, which is exactly this index.
+  @@index([itemId, createdAt])
+  @@index([bidderId])
 }
 
 model User {
@@ -35,6 +63,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   items         Item[]
+  bids          Bid[]
 
   @@unique([email])
   @@map("user")
