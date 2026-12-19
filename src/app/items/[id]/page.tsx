@@ -35,12 +35,13 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
       where: { id },
       include: {
         seller: { select: { id: true, name: true } },
+        winner: { select: { id: true, name: true } },
         // Newest bids first — the @@index([itemId, createdAt]) on Bid serves
         // exactly this.
         bids: {
           orderBy: { createdAt: "desc" },
           take: 10,
-          include: { bidder: { select: { name: true } } },
+          include: { bidder: { select: { id: true, name: true } } },
         },
       },
     }),
@@ -60,6 +61,22 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
   // re-checked server-side in placeBid — this only decides what is worth
   // putting on screen.
   const canBid = !ended && viewerId !== null && !isSeller;
+
+  // Who won.
+  //
+  // Normally this is item.winner, recorded by the closing job. But between an
+  // auction ending and the job's next run there is a gap, and during it the
+  // page would otherwise have to say nothing — so fall back to the highest
+  // bid, which is exactly what the job will record.
+  //
+  // The two can't disagree: both take the top bid, and no bid can be added
+  // after endsAt. The fallback only ever says early what the job makes
+  // permanent.
+  // bids is ordered newest-first, and the newest is always the highest:
+  // placeBid only accepts a bid that beats the current price, so amounts
+  // strictly increase. That is the same invariant the job relies on.
+  const topBidder = item.bids.at(0)?.bidder ?? null;
+  const winner = item.winner ?? (ended ? topBidder : null);
 
   return (
     <>
@@ -86,6 +103,28 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
           })}
         </time>
       </p>
+
+      {ended && (
+        <p className="mt-4 rounded-md border border-black/10 dark:border-white/15 px-3 py-2 text-sm">
+          {winner ? (
+            <>
+              <span className="font-medium">
+                Ended, won by {winner.name}
+              </span>{" "}
+              <span className="opacity-60">
+                for {formatTetri(item.currentPrice)}
+              </span>
+              {winner.id === viewerId && (
+                <span className="ml-1 font-medium">
+                  &mdash; that&apos;s you.
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="font-medium">Ended with no bids.</span>
+          )}
+        </p>
+      )}
 
       {item.description ? (
         <p className="mt-6 whitespace-pre-wrap leading-relaxed">

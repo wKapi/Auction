@@ -28,11 +28,27 @@ model Item {
 
   // Every auction belongs to the user who created it.
   sellerId      String
-  seller        User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  seller        User     @relation("ItemSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+
+  // endsAt says when bidding stops. closedAt says the auction has been
+  // *settled* — the job has looked at the bids and winnerId is final.
+  //
+  // They are deliberately two different things. The clock passing is not an
+  // event anything can act on; a row changing is. Keeping them apart is what
+  // lets the job be re-run safely and lets a closed auction be audited later.
+  closedAt      DateTime?
+
+  // The highest bidder at closing time, or null if nobody bid.
+  // SetNull rather than Cascade: a deleted user must not take the auction
+  // with them, it just loses its winner.
+  winnerId      String?
+  winner        User?    @relation("ItemWinner", fields: [winnerId], references: [id], onDelete: SetNull)
 
   bids          Bid[]
 
   @@index([sellerId])
+  // The job's query: still open, already past its end time.
+  @@index([closedAt, endsAt])
 }
 
 model Bid {
@@ -62,7 +78,9 @@ model User {
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
   accounts      Account[]
-  items         Item[]
+  // Two relations now point User -> Item, so Prisma needs both of them named.
+  items         Item[]    @relation("ItemSeller")
+  wonItems      Item[]    @relation("ItemWinner")
   bids          Bid[]
 
   @@unique([email])

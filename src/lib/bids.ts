@@ -94,6 +94,11 @@ export async function placeBid({
         // database row inside the lock, so a bid cannot slip in alongside the
         // deadline.
         endsAt: { gt: now },
+        // And never on an auction the closing job has already settled. This
+        // is belt and braces — a closed auction has necessarily passed its
+        // endsAt — but it means a bid can never land after a winner was
+        // recorded, whatever the server's clock thinks the time is.
+        closedAt: null,
         // "You can't bid on your own item."
         sellerId: { not: bidderId },
         // "A bid must be higher than the current price."
@@ -112,12 +117,19 @@ export async function placeBid({
       // winner committed, which is exactly the price the user has to beat.
       const item = await tx.item.findUnique({
         where: { id: itemId },
-        select: { sellerId: true, endsAt: true, currentPrice: true },
+        select: {
+          sellerId: true,
+          endsAt: true,
+          closedAt: true,
+          currentPrice: true,
+        },
       });
 
       if (!item) return { ok: false, reason: "NOT_FOUND" };
       if (item.sellerId === bidderId) return { ok: false, reason: "OWN_ITEM" };
-      if (item.endsAt <= now) return { ok: false, reason: "ENDED" };
+      if (item.closedAt !== null || item.endsAt <= now) {
+        return { ok: false, reason: "ENDED" };
+      }
 
       return { ok: false, reason: "TOO_LOW", currentPrice: item.currentPrice };
     }
