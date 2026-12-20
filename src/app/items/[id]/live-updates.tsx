@@ -50,8 +50,19 @@ const COALESCE_MS = 150;
  * The server decides whether an auction has ended by comparing `endsAt` to
  * its own clock, so asking at the exact instant invites a refresh that comes
  * back still saying "open" — right, but by a millisecond.
+ *
+ * Anti-sniping is why this is seconds rather than milliseconds. A bid placed
+ * just before the deadline extends the auction, but only once its transaction
+ * commits; a refresh landing in that gap would be told the auction ended, and
+ * this component unmounts on "ended" — taking the event stream with it. The
+ * page would sit there saying "Ended" through two more minutes of bidding.
+ *
+ * Waiting a few seconds puts the question safely after any bid that was in
+ * flight at the deadline, since placing one is a round trip of roughly a
+ * hundred milliseconds. The cost of the margin is that an auction with no
+ * late bid reads "Ended" a few seconds late, which nobody can act on anyway.
  */
-const DEADLINE_BUFFER_MS = 1_000;
+const DEADLINE_BUFFER_MS = 3_000;
 
 /**
  * The floor on that timer, which is what makes a disagreement self-correct.

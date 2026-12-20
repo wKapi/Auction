@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { formatTetri } from "@/lib/money";
 import { getSession } from "@/lib/session";
+import { SNIPE_WINDOW_MS, SNIPE_EXTENSION_MS } from "@/lib/bids";
 import { BidForm } from "./bid-form";
 import { LiveUpdates } from "./live-updates";
 
@@ -122,6 +123,19 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
           })}
         </time>
       </p>
+
+      {/*
+        State the rule while it can still apply. An end time that moves on its
+        own is alarming; an end time that moves after you were told it would
+        is the auction working. Derived from the constants, so the sentence
+        cannot drift from the behaviour.
+      */}
+      {!ended && (
+        <p className="mt-1 text-xs opacity-50">
+          Bids in the last {SNIPE_WINDOW_MS / 60_000} minutes extend the
+          auction by {SNIPE_EXTENSION_MS / 60_000} minutes.
+        </p>
+      )}
 
       {ended && (
         <p className="mt-4 rounded-md border border-black/10 dark:border-white/15 px-3 py-2 text-sm">

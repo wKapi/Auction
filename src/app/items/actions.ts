@@ -154,8 +154,18 @@ export async function submitBid(
   // this function returns, so the form can show its confirmation.
   refresh();
 
-  return {
-    error: null,
-    success: `Your bid of ${formatTetri(result.amount)} is the highest.`,
-  };
+  let success = `Your bid of ${formatTetri(result.amount)} is the highest.`;
+
+  // Say so when the bid moved the finish line. The end time on the page will
+  // have changed by itself, and a time that changes without explanation
+  // looks like a bug — this is the sentence that makes it a rule instead.
+  if (result.extendedTo) {
+    const endsAt = result.extendedTo.toLocaleString("en-GB", {
+      timeStyle: "short",
+      timeZone: "Asia/Tbilisi",
+    });
+    success += ` It was a late bid, so the auction was extended and now ends at ${endsAt}.`;
+  }
+
+  return { error: null, success };
 }

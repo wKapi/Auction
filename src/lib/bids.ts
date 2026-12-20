@@ -29,6 +29,35 @@ import { BID_CHANNEL, type BidEvent } from "./live";
  * it. See placeBid below.
  */
 
+/**
+ * ## Anti-sniping
+ *
+ * Without a rule, the winning move in a timed auction is to bid once, as late
+ * as possible. Nobody can respond, so the price settles below what someone
+ * was willing to pay and the earlier bidders never got the auction they were
+ * promised. Sniping is not cheating — it is the rational play, which is why
+ * it has to be designed out rather than discouraged.
+ *
+ * So a bid inside the last SNIPE_WINDOW_MS moves the end to
+ * SNIPE_EXTENSION_MS from now. The auction stops when bidding stops, not when
+ * the clock happens to run out, and the last bid is always one somebody had a
+ * chance to answer.
+ */
+
+/** A bid landing this close to the end extends the auction. */
+export const SNIPE_WINDOW_MS = 2 * 60_000;
+
+/**
+ * How long after a late bid the auction then ends.
+ *
+ * Keep this >= SNIPE_WINDOW_MS. The extension is written as a plain "set
+ * endsAt to this", so a shorter extension than the window would let a bid
+ * near the far edge of the window pull the end *closer* — cutting an auction
+ * short, which is the opposite of the point. Equal values, as here, make that
+ * impossible.
+ */
+export const SNIPE_EXTENSION_MS = 2 * 60_000;
+
 /** Why a bid was turned down. The UI turns these into sentences. */
 export type BidRejection =
   | "NOT_SIGNED_IN"
@@ -39,7 +68,13 @@ export type BidRejection =
   | "TOO_LOW";
 
 export type PlaceBidResult =
-  | { ok: true; bidId: string; amount: number }
+  | {
+      ok: true;
+      bidId: string;
+      amount: number;
+      /** The auction's new end time if this bid extended it, else null. */
+      extendedTo: Date | null;
+    }
   /** `currentPrice` is present on TOO_LOW so the form can say what to beat. */
   | { ok: false; reason: BidRejection; currentPrice?: number };
 
@@ -143,6 +178,32 @@ export async function placeBid({
       select: { id: true },
     });
 
+    // Anti-sniping: a bid in the dying moments buys everyone else more time.
+    //
+    // This reads as one statement with no branch, and that is the trick. The
+    // WHERE asks "does this auction end within the window?" — if it does, the
+    // end moves; if the bid came early, nothing matches and nothing changes.
+    // There is no need to read endsAt first and decide in JavaScript, so
+    // there is no read-then-write gap to get wrong.
+    //
+    // It also cannot shorten an auction. `endsAt <= windowEnds` is the only
+    // row it will touch, and windowEnds equals extendedTo, so the new value
+    // is never earlier than the old one. That is the invariant the comment on
+    // SNIPE_EXTENSION_MS is protecting.
+    //
+    // Safe to run as a separate statement because the updateMany above took
+    // the lock on this Item row and holds it until commit — no other bid can
+    // interleave between the two.
+    const windowEnds = new Date(now.getTime() + SNIPE_WINDOW_MS);
+    const extendedTo = new Date(now.getTime() + SNIPE_EXTENSION_MS);
+
+    const extension = await tx.item.updateMany({
+      where: { id: itemId, endsAt: { lte: windowEnds } },
+      data: { endsAt: extendedTo },
+    });
+
+    const extended = extension.count > 0;
+
     // Tell anyone watching this auction that the price moved. See
     // src/lib/live.ts for who is listening and why it is the database that
     // does the telling.
@@ -163,6 +224,11 @@ export async function placeBid({
     const event: BidEvent = { itemId, bidId: bid.id, amount };
     await tx.$executeRaw`SELECT pg_notify(${BID_CHANNEL}, ${JSON.stringify(event)})`;
 
-    return { ok: true, bidId: bid.id, amount };
+    return {
+      ok: true,
+      bidId: bid.id,
+      amount,
+      extendedTo: extended ? extendedTo : null,
+    };
   });
 }
