@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { BID_CHANNEL, type BidEvent } from "./live";
 
 /**
  * Placing a bid.
@@ -141,6 +142,26 @@ export async function placeBid({
       data: { itemId, bidderId, amount },
       select: { id: true },
     });
+
+    // Tell anyone watching this auction that the price moved. See
+    // src/lib/live.ts for who is listening and why it is the database that
+    // does the telling.
+    //
+    // Two properties of NOTIFY make this the right place for it:
+    //
+    // - It is transactional. Postgres holds the notification until COMMIT and
+    //   drops it on ROLLBACK, so a listener can never be told about a bid
+    //   that did not happen, nor see the news before the rows it describes.
+    //   A `fetch` or an event emitter here would have neither guarantee.
+    // - It is per-database, not per-connection. This statement goes out over
+    //   the pooled connection, and the direct connection in live.ts still
+    //   receives it — on any server instance, not just this one.
+    //
+    // It is also the last thing the transaction does, so a failure here would
+    // roll the bid back. pg_notify's only real failure is an oversized
+    // payload (8 KB), which these three short fields cannot reach.
+    const event: BidEvent = { itemId, bidId: bid.id, amount };
+    await tx.$executeRaw`SELECT pg_notify(${BID_CHANNEL}, ${JSON.stringify(event)})`;
 
     return { ok: true, bidId: bid.id, amount };
   });

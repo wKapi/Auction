@@ -1,0 +1,119 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+/**
+ * Keeps the item page current while somebody is looking at it.
+ *
+ * The interesting part is what this component does *not* do: it does not know
+ * what a price is, or a bid, and it never puts either on screen. It listens
+ * for "something changed" and calls `router.refresh()`.
+ *
+ * That is deliberate. Refreshing re-runs the server component in
+ * src/app/items/[id]/page.tsx and patches the result into the live page, so
+ * the price, the bid list, the "current bid" label and anything added later
+ * all update from the single piece of rendering code that already exists.
+ * The alternative — shipping the new bid in the event and rendering it on the
+ * client — means a second implementation of that markup, in a second place,
+ * that gets to disagree with the first.
+ *
+ * It is also the only version that stays correct per-viewer. The refreshed
+ * HTML is rendered for whoever is asking, so the seller still sees the
+ * seller's page and a signed-out visitor still sees the sign-in prompt.
+ *
+ * A refresh keeps client state and scroll position, so a half-typed bid
+ * amount survives someone else's bid landing.
+ */
+
+type Status = "connecting" | "live" | "offline";
+
+/**
+ * How long to let a dropped connection look fine before saying so.
+ *
+ * The stream is deliberately short-lived (see the route handler), so a
+ * healthy viewer reconnects about once a minute. Reporting each of those
+ * would flicker "Reconnecting…" every minute on a connection that is working
+ * perfectly. Only a gap longer than this is worth mentioning.
+ */
+const OFFLINE_GRACE_MS = 3_000;
+
+/**
+ * Bids can arrive in a flurry at the end of an auction. Collapse a burst into
+ * one refresh instead of asking the server to re-render once per bid.
+ */
+const COALESCE_MS = 150;
+
+export function LiveUpdates({ itemId }: { itemId: string }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<Status>("connecting");
+
+  useEffect(() => {
+    const source = new EventSource(`/api/items/${itemId}/live`);
+
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let offlineTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const refresh = () => {
+      // Already scheduled: this bid will be included in the refresh that is
+      // about to run, so there is nothing more to do.
+      if (refreshTimer) return;
+
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        router.refresh();
+      }, COALESCE_MS);
+    };
+
+    source.onopen = () => {
+      if (offlineTimer) {
+        clearTimeout(offlineTimer);
+        offlineTimer = null;
+      }
+      setStatus("live");
+    };
+
+    // EventSource retries on its own; this only decides what to say meanwhile.
+    source.onerror = () => {
+      if (offlineTimer) return;
+      offlineTimer = setTimeout(() => {
+        offlineTimer = null;
+        setStatus("offline");
+      }, OFFLINE_GRACE_MS);
+    };
+
+    // A new bid landed.
+    source.addEventListener("bid", refresh);
+    // The server lost its database connection and may have missed a bid, so
+    // the page re-reads rather than trusting what it is showing.
+    source.addEventListener("resync", refresh);
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      if (offlineTimer) clearTimeout(offlineTimer);
+      // Without this, navigating away leaves the stream open and the server
+      // holds a subscription for a viewer that is gone.
+      source.close();
+    };
+  }, [itemId, router]);
+
+  return (
+    <span className="mt-1 flex items-center justify-end gap-1.5 text-xs opacity-60">
+      <span
+        aria-hidden
+        className={`h-1.5 w-1.5 rounded-full ${
+          status === "live"
+            ? "bg-green-600 dark:bg-green-500"
+            : status === "offline"
+              ? "bg-amber-500"
+              : "bg-black/30 dark:bg-white/30"
+        }`}
+      />
+      {status === "live"
+        ? "Live"
+        : status === "offline"
+          ? "Reconnecting…"
+          : "Connecting…"}
+    </span>
+  );
+}

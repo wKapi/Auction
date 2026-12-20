@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { formatTetri } from "@/lib/money";
 import { getSession } from "@/lib/session";
 import { BidForm } from "./bid-form";
+import { LiveUpdates } from "./live-updates";
 
 export const metadata: Metadata = {
   title: "Auction",
@@ -89,6 +90,13 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
           <span className="block text-xs opacity-60">
             {item.bids.length > 0 ? "current bid" : "starting price"}
           </span>
+          {/*
+            Only while the auction is open. A finished auction has nothing
+            left to announce, so there is no reason to hold a stream open for
+            it — and the indicator would be claiming a liveness that no longer
+            means anything.
+          */}
+          {!ended && <LiveUpdates itemId={item.id} />}
         </span>
       </div>
 

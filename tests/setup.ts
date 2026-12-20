@@ -8,4 +8,15 @@ import { loadTestDatabaseUrl } from "./env";
  * `prisma` client connect to the test branch. Nothing in src/ needs a test
  * mode or an injected client for this to work.
  */
-process.env.DATABASE_URL = loadTestDatabaseUrl();
+const url = loadTestDatabaseUrl();
+
+process.env.DATABASE_URL = url;
+
+// Both, for the same reason global-setup.ts sets both.
+//
+// loadTestDatabaseUrl() reads .env.local to compare against, which leaves
+// DATABASE_URL_UNPOOLED pointing at the *development* database. src/lib/live.ts
+// prefers that variable, so without this line a test that listens for bids
+// would open a connection to the developer's real data and then sit there
+// waiting for a notification that was sent somewhere else entirely.
+process.env.DATABASE_URL_UNPOOLED = url;
