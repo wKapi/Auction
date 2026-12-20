@@ -44,9 +44,66 @@ const OFFLINE_GRACE_MS = 3_000;
  */
 const COALESCE_MS = 150;
 
-export function LiveUpdates({ itemId }: { itemId: string }) {
+/**
+ * A moment's grace past the deadline before asking the server about it.
+ *
+ * The server decides whether an auction has ended by comparing `endsAt` to
+ * its own clock, so asking at the exact instant invites a refresh that comes
+ * back still saying "open" — right, but by a millisecond.
+ */
+const DEADLINE_BUFFER_MS = 1_000;
+
+/**
+ * The floor on that timer, which is what makes a disagreement self-correct.
+ *
+ * If the refresh comes back and the server still considers the auction open,
+ * this component renders again with a new, tiny (or negative) `endsInMs`, and
+ * the effect below re-runs. Without a floor that would be a refresh loop; with
+ * one it is a slow retry that stops the moment the server agrees — which it
+ * must, since its own clock is the thing being waited on.
+ */
+const MIN_DEADLINE_DELAY_MS = 2_000;
+
+/**
+ * setTimeout keeps its delay in a signed 32-bit int. Anything larger
+ * overflows and fires *immediately* — which here would mean a refresh, an
+ * equally large delay, and another immediate refresh, hammering the server on
+ * behalf of any auction more than ~24 days out. Capping it turns that into a
+ * harmless re-check in 23 days.
+ */
+const MAX_TIMEOUT_MS = 2_000_000_000;
+
+export function LiveUpdates({
+  itemId,
+  endsInMs,
+}: {
+  itemId: string;
+  /** Time left when the server rendered this. See page.tsx for why a duration. */
+  endsInMs: number;
+}) {
   const router = useRouter();
   const [status, setStatus] = useState<Status>("connecting");
+
+  /**
+   * Flips the page to "Ended" when the clock runs out.
+   *
+   * This is a separate effect from the stream below, and the split matters:
+   * `endsInMs` is a fresh number on every render, so sharing one effect would
+   * tear down and rebuild the EventSource after every single bid.
+   *
+   * Nothing is decided here. The timer only prompts a re-read, and the server
+   * is still the one that says whether the auction is over — so a viewer
+   * cannot talk their own page into closing early.
+   */
+  useEffect(() => {
+    const delay = Math.min(
+      MAX_TIMEOUT_MS,
+      Math.max(MIN_DEADLINE_DELAY_MS, endsInMs + DEADLINE_BUFFER_MS),
+    );
+
+    const timer = setTimeout(() => router.refresh(), delay);
+    return () => clearTimeout(timer);
+  }, [endsInMs, router]);
 
   useEffect(() => {
     const source = new EventSource(`/api/items/${itemId}/live`);

@@ -54,7 +54,18 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
     notFound();
   }
 
-  const ended = item.endsAt <= new Date();
+  const now = new Date();
+  const ended = item.endsAt <= now;
+
+  // How long this auction has left, measured here on the server.
+  //
+  // A *duration* rather than the timestamp, on purpose. The browser knows
+  // when it received this, so it can count down from it without ever
+  // comparing its own clock to the server's — and a viewer whose clock is
+  // minutes out still sees the auction end at the right moment. The only
+  // error left is how long this response took to arrive, which can make the
+  // flip a touch late and never early.
+  const endsInMs = item.endsAt.getTime() - now.getTime();
   const viewerId = session?.user.id ?? null;
   const isSeller = viewerId === item.seller.id;
 
@@ -96,7 +107,7 @@ async function ItemDetail({ params }: { params: Promise<{ id: string }> }) {
             it — and the indicator would be claiming a liveness that no longer
             means anything.
           */}
-          {!ended && <LiveUpdates itemId={item.id} />}
+          {!ended && <LiveUpdates itemId={item.id} endsInMs={endsInMs} />}
         </span>
       </div>
 
